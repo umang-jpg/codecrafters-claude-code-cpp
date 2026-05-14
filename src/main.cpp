@@ -85,14 +85,14 @@ int main(int argc, char* argv[]) {
      json message = result["choices"][0]["message"].get<json>();
 
      if (!message.contains("tool_calls")||message["tool_calls"].empty()){
-        std::cerr<<message["content"].get<std::string>();
+        std::cout<<message["content"].get<std::string>();
         return 0;
      }
 
 
      json tool_call = message["tool_calls"][0].get<json>();
      auto function_name = tool_call["function"]["name"].get<std::string>();
-     json function_args = json::parse(tool_call["arguments"].get<std::string>());
+     json function_args = json::parse(tool_call["function"]["arguments"].get<std::string>());
 
 
      if (function_name == "Read"){
