@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <array>
 
 #include <cpr/cpr.h>
 #include <nlohmann/json.hpp>
@@ -10,31 +11,72 @@
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
+std::string exec_command(const char* cmd) {
+
+    std::array<char, 128> buffer;
+
+    std::string result;
+
+    FILE* pipe = popen(cmd, "r");
+
+    if (!pipe) {
+        return "Failed to run command";
+    }
+
+    while (fgets(buffer.data(),
+                 buffer.size(),
+                 pipe) != nullptr) {
+
+        result += buffer.data();
+    }
+
+    pclose(pipe);
+
+    return result;
+}
+
 int main(int argc, char* argv[]) {
 
     if (argc < 3 || std::string(argv[1]) != "-p") {
-        std::cerr << "Expected first argument to be '-p'" << std::endl;
+
+        std::cerr
+            << "Expected first argument to be '-p'"
+            << std::endl;
+
         return 1;
     }
 
     std::string prompt = argv[2];
 
     if (prompt.empty()) {
-        std::cerr << "Prompt must not be empty" << std::endl;
+
+        std::cerr
+            << "Prompt must not be empty"
+            << std::endl;
+
         return 1;
     }
 
-    const char* api_key_env = std::getenv("OPENROUTER_API_KEY");
-    const char* base_url_env = std::getenv("OPENROUTER_BASE_URL");
+    const char* api_key_env =
+        std::getenv("OPENROUTER_API_KEY");
 
-    std::string api_key = api_key_env ? api_key_env : "";
+    const char* base_url_env =
+        std::getenv("OPENROUTER_BASE_URL");
+
+    std::string api_key =
+        api_key_env ? api_key_env : "";
+
     std::string base_url =
         base_url_env
             ? base_url_env
             : "https://openrouter.ai/api/v1";
 
     if (api_key.empty()) {
-        std::cerr << "OPENROUTER_API_KEY is not set" << std::endl;
+
+        std::cerr
+            << "OPENROUTER_API_KEY is not set"
+            << std::endl;
+
         return 1;
     }
 
@@ -48,6 +90,7 @@ int main(int argc, char* argv[]) {
     while (true) {
 
         json request_body = {
+
             {"model", "anthropic/claude-haiku-4.5"},
 
             {"messages", messages},
@@ -57,40 +100,100 @@ int main(int argc, char* argv[]) {
                 {
                     {"type", "function"},
                     {"function", {
+
                         {"name", "Read"},
-                        {"description", "Read and return the contents of a file"},
+
+                        {"description",
+                         "Read and return the contents of a file"},
+
                         {"parameters", {
+
                             {"type", "object"},
+
                             {"properties", {
+
                                 {"file_path", {
                                     {"type", "string"},
-                                    {"description", "The path to the file to read"}
+                                    {"description",
+                                     "The path to the file to read"}
                                 }}
+
                             }},
-                            {"required", json::array({"file_path"})}
+
+                            {"required",
+                             json::array({"file_path"})}
+
                         }}
+
                     }}
                 },
 
                 {
                     {"type", "function"},
                     {"function", {
+
                         {"name", "Write"},
-                        {"description", "Write content to a file"},
+
+                        {"description",
+                         "Write content to a file"},
+
                         {"parameters", {
+
                             {"type", "object"},
+
                             {"properties", {
+
                                 {"file_path", {
                                     {"type", "string"},
-                                    {"description", "The path of the file to write to"}
+                                    {"description",
+                                     "The path of the file to write to"}
                                 }},
+
                                 {"content", {
                                     {"type", "string"},
-                                    {"description", "The content to write to the file"}
+                                    {"description",
+                                     "The content to write to the file"}
                                 }}
+
                             }},
-                            {"required", json::array({"file_path", "content"})}
+
+                            {"required",
+                             json::array({
+                                 "file_path",
+                                 "content"
+                             })}
+
                         }}
+
+                    }}
+                },
+
+                {
+                    {"type", "function"},
+                    {"function", {
+
+                        {"name", "Bash"},
+
+                        {"description",
+                         "Execute a shell command"},
+
+                        {"parameters", {
+
+                            {"type", "object"},
+
+                            {"properties", {
+
+                                {"command", {
+                                    {"type", "string"}
+                                }}
+
+                            }},
+
+                            {"required",
+                             json::array({"command"})}
+
+                        }}
+
                     }}
                 }
 
@@ -98,31 +201,43 @@ int main(int argc, char* argv[]) {
         };
 
         cpr::Response response = cpr::Post(
-            cpr::Url{base_url + "/chat/completions"},
 
-            cpr::Header{
-                {"Authorization", "Bearer " + api_key},
-                {"Content-Type", "application/json"}
+            cpr::Url{
+                base_url + "/chat/completions"
             },
 
-            cpr::Body{request_body.dump()}
+            cpr::Header{
+                {"Authorization",
+                 "Bearer " + api_key},
+
+                {"Content-Type",
+                 "application/json"}
+            },
+
+            cpr::Body{
+                request_body.dump()
+            }
         );
 
         if (response.status_code != 200) {
-            std::cerr << "HTTP error: "
-                      << response.status_code
-                      << std::endl;
+
+            std::cerr
+                << "HTTP error: "
+                << response.status_code
+                << std::endl;
 
             return 1;
         }
 
-        json result = json::parse(response.text);
+        json result =
+            json::parse(response.text);
 
         if (!result.contains("choices") ||
             result["choices"].empty()) {
 
-            std::cerr << "No choices in response"
-                      << std::endl;
+            std::cerr
+                << "No choices in response"
+                << std::endl;
 
             return 1;
         }
@@ -142,7 +257,8 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
-        for (auto& tool_call : message["tool_calls"]) {
+        for (auto& tool_call :
+             message["tool_calls"]) {
 
             auto function_name =
                 tool_call["function"]["name"]
@@ -168,7 +284,8 @@ int main(int argc, char* argv[]) {
 
                 messages.push_back({
                     {"role", "tool"},
-                    {"tool_call_id", tool_call["id"]},
+                    {"tool_call_id",
+                     tool_call["id"]},
                     {"content", s}
                 });
             }
@@ -183,10 +300,12 @@ int main(int argc, char* argv[]) {
                     function_args["content"]
                         .get<std::string>();
 
-                if (fs::path(path).has_parent_path()) {
+                if (fs::path(path)
+                        .has_parent_path()) {
 
                     fs::create_directories(
-                        fs::path(path).parent_path()
+                        fs::path(path)
+                            .parent_path()
                     );
                 }
 
@@ -209,7 +328,25 @@ int main(int argc, char* argv[]) {
 
                 messages.push_back({
                     {"role", "tool"},
-                    {"tool_call_id", tool_call["id"]},
+                    {"tool_call_id",
+                     tool_call["id"]},
+                    {"content", tool_output}
+                });
+            }
+
+            else if (function_name == "Bash") {
+
+                std::string command =
+                    function_args["command"]
+                        .get<std::string>();
+
+                std::string tool_output =
+                    exec_command(command.c_str());
+
+                messages.push_back({
+                    {"role", "tool"},
+                    {"tool_call_id",
+                     tool_call["id"]},
                     {"content", tool_output}
                 });
             }
