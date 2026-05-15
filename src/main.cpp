@@ -1,4 +1,6 @@
 #include <cstdlib>
+#include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -6,8 +8,10 @@
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
+namespace fs = std::filesystem;
 
 int main(int argc, char* argv[]) {
+
     if (argc < 3 || std::string(argv[1]) != "-p") {
         std::cerr << "Expected first argument to be '-p'" << std::endl;
         return 1;
@@ -24,107 +28,193 @@ int main(int argc, char* argv[]) {
     const char* base_url_env = std::getenv("OPENROUTER_BASE_URL");
 
     std::string api_key = api_key_env ? api_key_env : "";
-    std::string base_url = base_url_env ? base_url_env : "https://openrouter.ai/api/v1";
+    std::string base_url =
+        base_url_env
+            ? base_url_env
+            : "https://openrouter.ai/api/v1";
 
     if (api_key.empty()) {
         std::cerr << "OPENROUTER_API_KEY is not set" << std::endl;
         return 1;
     }
 
-       json messages = json::array({{{"role","user"},{"content",prompt}}});
- while(true){
-    json request_body = {
-        {"model", "anthropic/claude-haiku-4.5"},
-       {"messages",messages},
-        
-        {"tools",json::array({
-            {
-                {"type", "function"},
-                {"function", {
-                    {"name", "Read"},
-                    {"description", "Read and return the contents of a file"},
-                    {"parameters", {
-                        {"type", "object"},
-                        {"properties", {
-                            {"file_path", {
-                                {"type", "string"},
-                                {"description", "The path to the file to read"}
-                            }}
-                        }},
-                        {"required", json::array({"file_path"})}
+    json messages = json::array({
+        {
+            {"role", "user"},
+            {"content", prompt}
+        }
+    });
+
+    while (true) {
+
+        json request_body = {
+            {"model", "anthropic/claude-haiku-4.5"},
+
+            {"messages", messages},
+
+            {"tools", json::array({
+
+                {
+                    {"type", "function"},
+                    {"function", {
+                        {"name", "Read"},
+                        {"description", "Read and return the contents of a file"},
+                        {"parameters", {
+                            {"type", "object"},
+                            {"properties", {
+                                {"file_path", {
+                                    {"type", "string"},
+                                    {"description", "The path to the file to read"}
+                                }}
+                            }},
+                            {"required", json::array({"file_path"})}
+                        }}
                     }}
-                }}
-            }
-        })}
-    };
+                },
 
-    cpr::Response response = cpr::Post(
-        cpr::Url{base_url + "/chat/completions"},
-        cpr::Header{
-            {"Authorization", "Bearer " + api_key},
-            {"Content-Type", "application/json"}
-        },
-        cpr::Body{request_body.dump()}
-    );
+                {
+                    {"type", "function"},
+                    {"function", {
+                        {"name", "Write"},
+                        {"description", "Write content to a file"},
+                        {"parameters", {
+                            {"type", "object"},
+                            {"properties", {
+                                {"file_path", {
+                                    {"type", "string"},
+                                    {"description", "The path of the file to write to"}
+                                }},
+                                {"content", {
+                                    {"type", "string"},
+                                    {"description", "The content to write to the file"}
+                                }}
+                            }},
+                            {"required", json::array({"file_path", "content"})}
+                        }}
+                    }}
+                }
 
-    if (response.status_code != 200) {
-        std::cerr << "HTTP error: " << response.status_code << std::endl;
-        return 1;
-    }
-
-    json result = json::parse(response.text);
-
-    if (!result.contains("choices") || result["choices"].empty()) {
-        std::cerr << "No choices in response" << std::endl;
-        return 1;
-    }
-
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
-    std::cerr << "Logs from your program will appear here!" << std::endl;
-
-    // TODO: Uncomment the line below to pass the first stage
-     json message = result["choices"][0]["message"].get<json>();
-     messages.push_back(message);
-
-     if (!message.contains("tool_calls")||message["tool_calls"].empty()){
-        std::cout<<message["content"].get<std::string>();
-        return 0;
-     }
-
-
-     for (auto& tool_call : message["tool_calls"]) {
-
-    auto function_name =
-        tool_call["function"]["name"]
-            .get<std::string>();
-
-    json function_args =
-        json::parse(
-            tool_call["function"]["arguments"]
-                .get<std::string>());
-
-    if (function_name == "Read") {
-
-        auto path =
-            function_args["file_path"]
-                .get<std::string>();
-
-        std::ifstream f(path);
-
-        std::string s{
-            std::istreambuf_iterator<char>(f),
-            std::istreambuf_iterator<char>()
+            })}
         };
 
-        messages.push_back({
-            {"role", "tool"},
-            {"tool_call_id", tool_call["id"]},
-            {"content", s}
-        });
-    }
-}
+        cpr::Response response = cpr::Post(
+            cpr::Url{base_url + "/chat/completions"},
 
+            cpr::Header{
+                {"Authorization", "Bearer " + api_key},
+                {"Content-Type", "application/json"}
+            },
 
+            cpr::Body{request_body.dump()}
+        );
+
+        if (response.status_code != 200) {
+            std::cerr << "HTTP error: "
+                      << response.status_code
+                      << std::endl;
+
+            return 1;
+        }
+
+        json result = json::parse(response.text);
+
+        if (!result.contains("choices") ||
+            result["choices"].empty()) {
+
+            std::cerr << "No choices in response"
+                      << std::endl;
+
+            return 1;
+        }
+
+        json message =
+            result["choices"][0]["message"];
+
+        messages.push_back(message);
+
+        if (!message.contains("tool_calls") ||
+            message["tool_calls"].empty()) {
+
+            std::cout
+                << message["content"]
+                       .get<std::string>();
+
+            return 0;
+        }
+
+        for (auto& tool_call : message["tool_calls"]) {
+
+            auto function_name =
+                tool_call["function"]["name"]
+                    .get<std::string>();
+
+            json function_args =
+                json::parse(
+                    tool_call["function"]["arguments"]
+                        .get<std::string>());
+
+            if (function_name == "Read") {
+
+                auto path =
+                    function_args["file_path"]
+                        .get<std::string>();
+
+                std::ifstream f(path);
+
+                std::string s{
+                    std::istreambuf_iterator<char>(f),
+                    std::istreambuf_iterator<char>()
+                };
+
+                messages.push_back({
+                    {"role", "tool"},
+                    {"tool_call_id", tool_call["id"]},
+                    {"content", s}
+                });
+            }
+
+            else if (function_name == "Write") {
+
+                std::string path =
+                    function_args["file_path"]
+                        .get<std::string>();
+
+                std::string content =
+                    function_args["content"]
+                        .get<std::string>();
+
+                if (fs::path(path).has_parent_path()) {
+
+                    fs::create_directories(
+                        fs::path(path).parent_path()
+                    );
+                }
+
+                std::ofstream f(path);
+
+                std::string tool_output;
+
+                if (f) {
+
+                    f << content;
+
+                    tool_output =
+                        "Successfully wrote file";
+                }
+                else {
+
+                    tool_output =
+                        "Failed to write file";
+                }
+
+                messages.push_back({
+                    {"role", "tool"},
+                    {"tool_call_id", tool_call["id"]},
+                    {"content", tool_output}
+                });
+            }
+        }
     }
+
     return 0;
 }
